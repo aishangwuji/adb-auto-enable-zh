@@ -26,10 +26,24 @@
     <!-- Required for notifications on Android 13+ (API 33+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Required to prompt the user for battery optimization exemption -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- Required on Android 11+ to resolve vendor startup/battery manager activities -->
+    <queries>
+        <package android:name="com.hihonor.systemmanager" />
+        <package android:name="com.huawei.systemmanager" />
+        <package android:name="com.miui.powerkeeper" />
+        <package android:name="com.miui.securitycenter" />
+        <package android:name="com.vivo.abe" />
+        <package android:name="com.iqoo.powersaving" />
+        <package android:name="com.vivo.permissionmanager" />
+    </queries>
+
     <application
         android:directBootAware="true"
         android:allowBackup="false"
-        android:label="ADB Auto-Enable"
+        android:label="ADB 自动无线调试"
         android:icon="@android:drawable/ic_dialog_info"
         android:supportsRtl="true"
         tools:ignore="DataExtractionRules">

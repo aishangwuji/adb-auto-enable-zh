@@ -186,6 +186,8 @@ public class WebServer extends NanoHTTPD {
                 return method == Method.POST ? handleToggleSwitchPort(session) : methodNotAllowed("POST");
             case "/api/logout":
                 return method == Method.POST ? handleLogout(session) : methodNotAllowed("POST");
+            case "/api/keepalive":
+                return method == Method.POST ? handleKeepAlive(session) : methodNotAllowed("POST");
             default:
                 return jsonResponse(Response.Status.NOT_FOUND, ApiJson.error("Unknown endpoint: " + uri));
         }
@@ -534,16 +536,48 @@ public class WebServer extends NanoHTTPD {
         int lastKnownPort = PortStateStore.knownPort(prefs);
         boolean secureSettingsGranted = hasSecureSettingsPermission();
         boolean wirelessDebuggingOn = isWirelessDebuggingOn();
+        boolean batteryExempt = VendorKeepAlive.isIgnoringBatteryOptimizations(context);
+        String vendor = VendorKeepAlive.currentVendor();
 
         boolean adbTargetAvailable = checkTargetPortAvailable();
 
         String json = String.format(Locale.US,
-                "{\"lastStatus\":%s,\"currentPort\":%d,\"isPaired\":%b,\"adb5555Available\":%b,\"targetPort\":%d,\"webServerEnabled\":%b,\"switchPortEnabled\":%b,\"portState\":%s,\"lastKnownPort\":%d,\"secureSettingsGranted\":%b,\"wirelessDebuggingOn\":%b}",
+                "{\"lastStatus\":%s,\"currentPort\":%d,\"isPaired\":%b,\"adb5555Available\":%b,\"targetPort\":%d,\"webServerEnabled\":%b,\"switchPortEnabled\":%b,\"portState\":%s,\"lastKnownPort\":%d,\"secureSettingsGranted\":%b,\"wirelessDebuggingOn\":%b,\"batteryExempt\":%b,\"vendor\":%s,\"vendorName\":%s,\"keepAliveButton\":%s,\"keepAliveGuide\":%s}",
                 ApiJson.quote(lastStatus), currentPort, isPaired, adbTargetAvailable, targetPort, webServerEnabled, switchPortEnabled,
-                ApiJson.quote(portState.wire), lastKnownPort, secureSettingsGranted, wirelessDebuggingOn
+                ApiJson.quote(portState.wire), lastKnownPort, secureSettingsGranted, wirelessDebuggingOn,
+                batteryExempt, ApiJson.quote(vendor), ApiJson.quote(VendorPolicy.vendorDisplayName(vendor)),
+                ApiJson.quote(VendorPolicy.buttonLabel(vendor)), ApiJson.quote(VendorPolicy.guideText(vendor))
         );
         Log.d(TAG, "handleStatus() completed");
         return jsonResponse(Response.Status.OK, json);
+    }
+
+    private Response handleKeepAlive(IHTTPSession session) {
+        try {
+            Map<String, String> files = new HashMap<>();
+            session.parseBody(files);
+            String action = firstParam(session.getParameters(), "action");
+            if (!"battery".equals(action) && !"vendor".equals(action)) {
+                return jsonResponse(Response.Status.BAD_REQUEST,
+                        ApiJson.error("action must be battery or vendor"));
+            }
+
+            String opened = "battery".equals(action)
+                    ? VendorKeepAlive.openBatteryOptimization(context)
+                    : VendorKeepAlive.openVendorKeepAliveSettings(context);
+            if (opened == null) {
+                return jsonResponse(Response.Status.OK,
+                        ApiJson.failure("Unable to open settings page from background"));
+            }
+            String message = "battery".equals(opened)
+                    ? "Opened battery optimization dialog"
+                    : ("vendor".equals(opened) ? "Opened vendor keep-alive page" : "Opened app details page");
+            return jsonResponse(Response.Status.OK,
+                    "{\"success\":true,\"opened\":" + ApiJson.quote(opened)
+                            + ",\"message\":" + ApiJson.quote(message) + "}");
+        } catch (Exception e) {
+            return internalError("Keep-alive settings error", e);
+        }
     }
 
     private Response handleSetPort(IHTTPSession session) {

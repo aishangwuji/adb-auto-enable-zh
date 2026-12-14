@@ -27,6 +27,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private Switch webServerSwitch;
     private Switch switchPortSwitch;
+    private TextView batteryStatusText;
 
     // True while the switches are set from the stored values, so that does not count as a tap.
     private boolean updatingSwitches;
@@ -84,13 +85,13 @@ public class MainActivity extends Activity {
         codeText.setText(accessCodeLine(access.getOrCreateCode()));
 
         Button newCodeButton = new Button(this);
-        newCodeButton.setText("Generate new code");
+        newCodeButton.setText("重置访问码");
         newCodeButton.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle("Generate a new access code?")
-                .setMessage("Every browser and script using the current code will be logged out.")
-                .setPositiveButton("Generate", (dialog, which) ->
+                .setTitle("重置访问码？")
+                .setMessage("旧访问码将失效，所有已登录的浏览器和脚本需重新验证。")
+                .setPositiveButton("确认重置", (dialog, which) ->
                         codeText.setText(accessCodeLine(access.regenerateCode())))
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton("取消", null)
                 .show());
 
         LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
@@ -102,7 +103,7 @@ public class MainActivity extends Activity {
         // Native On-Device Toggle Switch for Web Server
         webServerSwitch = new Switch(this);
         webServerSwitch.setTextSize(16);
-        webServerSwitch.setText("\nEnable Web Interface on Boot");
+        webServerSwitch.setText("\n开机启动 Web 控制台");
         webServerSwitch.setChecked(webServerEnabled);
         webServerSwitch.setPadding(0, 30, 0, 10);
 
@@ -125,7 +126,7 @@ public class MainActivity extends Activity {
         // Native On-Device Toggle Switch for the legacy ADB port switch (#33)
         switchPortSwitch = new Switch(this);
         switchPortSwitch.setTextSize(16);
-        switchPortSwitch.setText("\nSwitch ADB to legacy TCP port on boot");
+        switchPortSwitch.setText("\n开机自动切换固定 TCP 端口");
         switchPortSwitch.setChecked(prefs.getBoolean(KEY_SWITCH_PORT_ENABLED, true));
         switchPortSwitch.setPadding(0, 30, 0, 10);
 
@@ -136,16 +137,40 @@ public class MainActivity extends Activity {
             prefs.edit().putBoolean(KEY_SWITCH_PORT_ENABLED, isChecked).apply();
         });
 
-        TextView instructionText = new TextView(this);
-        instructionText.setText("\nOpen this URL in your browser and enter the access code to configure pairing, target ports, and manage the app.\n\nGenerating a new code logs out every browser and script that used the old one.\n\nYou can also toggle the web server directly from this screen if you want it disabled on future reboots.\n\nTurn off the port switch to only enable Wireless Debugging at boot, without switching to the legacy TCP port.");
-        // Lets a remote's D-pad move focus here, so the screen scrolls down to the end of the text
-        instructionText.setFocusable(true);
+        String vendor = VendorKeepAlive.currentVendor();
+
+        TextView keepAliveHeader = new TextView(this);
+        keepAliveHeader.setTextSize(17);
+        keepAliveHeader.setTypeface(Typeface.DEFAULT_BOLD);
+        keepAliveHeader.setText("\n后台保活引导（" + VendorPolicy.vendorDisplayName(vendor) + "）");
+        keepAliveHeader.setPadding(0, 20, 0, 10);
+
+        batteryStatusText = new TextView(this);
+        batteryStatusText.setTextSize(15);
+        batteryStatusText.setText(batteryStatusLine());
+
+        Button batteryButton = new Button(this);
+        batteryButton.setText("忽略电池优化");
+        batteryButton.setOnClickListener(v -> VendorKeepAlive.openBatteryOptimization(this));
+
+        TextView vendorGuideText = new TextView(this);
+        vendorGuideText.setTextSize(14);
+        vendorGuideText.setText(VendorPolicy.guideText(vendor));
+        vendorGuideText.setPadding(0, 20, 0, 10);
+
+        Button vendorButton = new Button(this);
+        vendorButton.setText(VendorPolicy.buttonLabel(vendor));
+        vendorButton.setOnClickListener(v -> VendorKeepAlive.openVendorKeepAliveSettings(this));
 
         layout.addView(urlText);
         layout.addView(codeRow);
         layout.addView(webServerSwitch);
         layout.addView(switchPortSwitch);
-        layout.addView(instructionText);
+        layout.addView(keepAliveHeader);
+        layout.addView(batteryStatusText);
+        layout.addView(batteryButton);
+        layout.addView(vendorGuideText);
+        layout.addView(vendorButton);
 
         // Scrollable, so nothing is cut off on small or low-resolution screens
         ScrollView scrollView = new ScrollView(this);
@@ -193,9 +218,17 @@ public class MainActivity extends Activity {
         try {
             webServerSwitch.setChecked(prefs.getBoolean(KEY_WEB_SERVER_ENABLED, true));
             switchPortSwitch.setChecked(prefs.getBoolean(KEY_SWITCH_PORT_ENABLED, true));
+            if (batteryStatusText != null) {
+                batteryStatusText.setText(batteryStatusLine());
+            }
         } finally {
             updatingSwitches = false;
         }
+    }
+
+    private String batteryStatusLine() {
+        boolean exempt = VendorKeepAlive.isIgnoringBatteryOptimizations(this);
+        return "电池优化: " + (exempt ? "✓ 已忽略" : "✗ 未忽略");
     }
 
     private static String formatCode(String code) {
@@ -203,7 +236,7 @@ public class MainActivity extends Activity {
     }
 
     private static String accessCodeLine(String code) {
-        return "Access Code: " + formatCode(code);
+        return "访问码: " + formatCode(code);
     }
 
     private String getLocalIpAddress() {

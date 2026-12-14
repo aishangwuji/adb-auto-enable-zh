@@ -1,291 +1,92 @@
 <div align="center">
-  
-# 🔧 adb-auto-enable
 
-[![GitHub stars](https://img.shields.io/github/stars/mouldybread/adb-auto-enable.svg?style=social)](https://github.com/mouldybread/adb-auto-enable)
-[![GitHub release](https://img.shields.io/github/v/release/mouldybread/adb-auto-enable?style=flat-square)](https://github.com/mouldybread/adb-auto-enable/releases)
-[![GitHub All Releases](https://img.shields.io/github/downloads/mouldybread/adb-auto-enable/total?style=flat-square)](https://github.com/mouldybread/adb-auto-enable/releases)
-[![GitHub license](https://img.shields.io/github/license/mouldybread/adb-auto-enable?style=flat-square)](https://github.com/mouldybread/adb-auto-enable/blob/main/LICENSE)
-[![GitHub issues](https://img.shields.io/github/issues/mouldybread/adb-auto-enable?style=flat-square)](https://github.com/mouldybread/adb-auto-enable/issues)
+# 🔧 ADB 自动无线调试（adb-auto-enable 二创汉化版）
 
 </div>
 
+**免 Root 自动在每次开机时开启无线 ADB 调试，并切换至指定固定端口（默认 `5555`）！**
 
-
-**Automatically enable wireless ADB debugging and switch to your chosen port (default 5555) on every boot, no root required!**
-
-Android 14 introduces enhanced ADB security which disables and randomises the port used after sleep/reboot, breaking automation setups. Auto ADB Enable automatically re-enables wireless ADB, maintaining remote access for non-interactive devices.
+Android 14+ 增强了无线 ADB 安全限制，重启或长时间休眠后会关闭无线调试并随机更换端口。本工具可在系统启动后自动拉起无线调试并固定端口，并提供汉化 Web 控制台与面向 AI Agent 的配套命令行工具 [`cli/aae.py`](cli/README.md)。
 
 > [!WARNING]
-> This application enables Android Debug Bridge (ADB) on your configured port (default 5555), which provides remote access to your device with full system privileges. While ADB connections require RSA key authentication (users must accept the connection on first pairing), **once a computer is authorized, it has permanent unrestricted access** to install applications, access all data, execute shell commands, and take complete control of your device without further prompts. Additionally, the RSA authentication prompt is vulnerable to overlay attacks where malicious apps can trick users into authorizing connections. **This app should ONLY be used on isolated or trusted networks** (such as a home network behind a firewall with no port forwarding) and **NEVER on public WiFi, guest networks, or any network you do not fully control**. Exposing ADB to the internet or untrusted networks can result in complete device compromise if an attacker gains authorization, either through social engineering, overlay attacks, or physical access to previously paired computers. Use this tool only on devices you own and ensure your network is properly secured with a firewall blocking external access. The web interface on port 9093 is protected by a 6-digit access code but is served over plain HTTP, so use it only on a network you trust (see [Web Interface and API](#web-interface-and-api)).
+> 开启固定端口（默认 `5555`）意味着处于同一受信任网络且已通过 RSA 授权的主机可直接通过 ADB 控制设备。**请仅在受信任的局域网环境使用，切勿将设备暴露在公共 Wi-Fi 或不可信网络中。** Web 控制台（`9093` 端口）通过 6 位访问码保护，但基于明文 HTTP 传输。
 
-## Quick Start
+## 快速开始
 
-<a href="gui.png"><img src="gui.png" alt="The ADB Auto-Enable web interface. Click for the full-size image." align="right" width="50%"></a>
+### 环境要求
 
-### Requirements:
+- Android 14 及以上系统（`minSdk 34`）
+- 稳定的 Wi-Fi 连接
+- `WRITE_SECURE_SETTINGS` 权限：配对后应用会尝试自动申请；部分 OEM ROM 会拦截自授权，可先在开发者选项打开相关安全开关，或通过有线 ADB 手动授权：
+  ```bash
+  adb shell pm grant com.tpn.adbautoenable android.permission.WRITE_SECURE_SETTINGS
+  ```
+- 首次开启无线调试时，需在系统弹窗中勾选 **“始终允许在此网络上进行无线调试”**。
 
-- Android 14+ (tested on Chromecast with Google TV and modern Android builds)
-- A Wi-Fi connection: It may be possible to use a dummy wifi connection to start the service, see issue [#24](https://github.com/mouldybread/adb-auto-enable/issues/24)
-- WRITE_SECURE_SETTINGS: The app asks for this permission itself after pairing. Some OEM builds block the request, so it fails or doesn't persist. Without it the app can still set up ADB at boot if wireless debugging is already on. See [Secure Settings Permission](#secure-settings-permission) and issue [#25](https://github.com/mouldybread/adb-auto-enable/issues/25).
-- Users must approve Android's "allow wireless debugging on this network" prompt once, with "Always allow on this network". Without it, the boot-time enable is reverted.
-  
-### 1. Installation
-
-Download and install the APK from [Releases](https://github.com/mouldybread/adb-auto-enable/releases), or build from source:
+### 1. 编译与安装
 
 ```bash
-git clone [https://github.com/mouldybread/adb-auto-enable.git](https://github.com/mouldybread/adb-auto-enable.git)
-cd adb-auto-enable
-./gradlew assembleRelease
-adb install app/build/outputs/apk/release/app-release.apk
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 > [!IMPORTANT]
-> After installing the APK, you **must open the app on your device once** (via *Settings → Apps → See All Apps → ADB Auto-Enable*) to start the background web server before you can access `http://your-device-ip:9093`. The app's main screen also shows the 6-digit **access code** that the web interface asks for.
+> 安装后需在手机上**打开一次应用主界面**以启动后台服务（监听 `9093` 端口），主界面会显示登录 Web 控制台与调用 CLI 所需的 **6 位访问码**。
 
-### 2. Initial Pairing
+### 2. 初次配对
 
-1. Navigate to `http://your-device-ip:9093` in a browser and enter the 6-digit access code shown on the app's main screen on the device.
-2. On your Android device:
-   - Go to **Settings → Developer Options → Wireless Debugging**
-   - Tap **"Pair device with pairing code"**
-3. Keep the "Pair device with pairing code" screen open on your device. Enter the **pairing code** and **pairing port** into the web interface.
-4. Click **"Pair Device"**.
+1. 在电脑浏览器打开 `http://<设备IP>:9093`（或 USB 转发后打开 `http://127.0.0.1:9093`），输入手机端显示的 6 位访问码登录。
+2. 在手机上进入 **设置 → 开发者选项 → 无线调试 → 使用配对码配对设备**。
+3. 保持配对码弹窗界面，在网页中填入 **配对码** 与 **配对端口** 并点击 **立即配对**。
 
-### 3. Verify Setup
+### 3. 配套 CLI（面向人类与 AI Agent）
 
-1. (Optional) Click **"Switch Target Port Now"** in the web interface to test the configuration manually.
-2. (Optional) Wait 30 seconds and check status — should show "✓ Available".
-3. Reboot your device and wait 30-60 seconds (service initialization + 30s system stabilization delay), then connect to your configured port:
+本仓库新增纯 Python 3 零依赖 CLI（详见 [cli/README.md](cli/README.md)），支持 `--json` 结构化输出、确定性退出码与探测超时保护：
 
-```bash
-adb connect your-device-ip:5555
+```powershell
+$env:AAE_ACCESS_CODE = "123456"
+
+# 扫描已连接设备并探测 9093 接口
+python cli/aae.py --json discover
+
+# 查询状态（含中文摘要字段）
+python cli/aae.py --json --host 192.168.1.100 status
+
+# 一键确保无线 ADB 可达并连接（不通时自动通过 API 切换并轮询等待）
+python cli/aae.py --json --serial <设备序列号> ensure-adb
 ```
 
-## Secure Settings Permission
+## 安全设置权限说明
 
-The app uses Android's Secure Settings permission (`WRITE_SECURE_SETTINGS`) to turn Wireless Debugging on at boot and to stop Android from expiring its ADB authorization. After pairing, the app asks for the permission itself, through its own local ADB connection.
-
-Some device makers refuse that request unless an extra developer-security control is allowed first. On Xiaomi/HyperOS, for example, **Settings → Developer options → USB debugging (Security settings)** may have to be on before the grant is accepted. That is Xiaomi's label, not a universal Android setting: other devices use a different name or a different control, such as a permission-monitoring, enterprise-security or device-management setting.
-
-### What the app does without it
-
-| Situation | What happens at boot |
+| 情况 | 开机时的行为 |
 |---|---|
-| Permission granted | Wireless Debugging is turned on as usual |
-| Permission missing, Wireless Debugging already on | The app skips turning it on and carries on with port discovery and the port switch |
-| Permission missing, Wireless Debugging off | The app stops at once, without retries. **Last Boot Status** reads `Failed - Secure Settings permission unavailable and wireless debugging is off` |
+| 已授予 `WRITE_SECURE_SETTINGS` | 正常在开机时开启无线调试并禁用授权自动过期 |
+| 未授予权限，但无线调试已开启 | 跳过开启开关步骤，继续执行端口探测与切换 |
+| 未授予权限，且无线调试处于关闭状态 | 立即停止且不重试 |
 
-Without the permission the app cannot turn Wireless Debugging on for you, and it cannot keep Android from revoking its authorization.
+## 可选：关闭端口切换
 
-### Asking again
+若不需要切换到固定 `5555` 端口，仅希望开机保持无线调试开启：
+- 可在手机主界面关闭 **“开机自动切换固定 TCP 端口”**，或在网页端关闭 **“开机端口切换”**，或通过 CLI 执行 `python cli/aae.py switchport off`。
 
-Once the device is paired and the permission is missing, the web interface shows a **Secure Settings Permission** card with the Wireless Debugging state and a **Request Permission Again** button. After allowing the control your device needs, press it. The page reports the real result: granted, refused by the device, not paired, or Wireless Debugging port not found. From a script, use `POST /api/permission` (see [API.md](API.md)).
+## Web 界面与 HTTP API
 
-You can also request the permission from a trusted computer while the device is connected over USB debugging:
+Web 服务运行在 `9093` 端口，全部接口均需在请求头携带 `X-Access-Code` 或先通过 `POST /api/login` 获取会话 Cookie。连续 5 次输错访问码将触发阶梯式限流锁定（`429`）。完整接口文档见 [API.md](API.md)。
 
-```bash
-adb shell pm grant com.tpn.adbautoenable android.permission.WRITE_SECURE_SETTINGS
-```
+- 仅允许使用设备局域网 IP 或 `127.0.0.1` / `localhost` 访问，禁止通过域名或反向代理访问。
+- 右上角按钮支持在 **自动 / 浅色 / 深色** 主题间切换。
 
-If the device rejects that command too, the restriction is enforced by the system and the app cannot get around it without root or system-level integration.
-
-## Port Switching (Optional)
-
-By default the app switches ADB to a fixed TCP port (5555 unless you change it) after every boot, so `adb connect your-device-ip:5555` always works. If you only want Wireless Debugging enabled at boot, and are happy to use its own port, you can turn port switching off.
-
-| | Port switching on (default) | Port switching off |
-|---|---|---|
-| Wireless Debugging enabled at boot | Yes | Yes |
-| Port discovery and `tcpip` switch | Yes | No |
-| Connect with | `adb connect your-device-ip:5555` (or your target port) | `adb connect your-device-ip:<port>`, using the port shown under **Settings → Developer Options → Wireless Debugging** |
-
-Android picks a new Wireless Debugging port at random, so with switching off you need to read the current port from the device. The web interface also shows it in the **Last known port** box (see [The Last known port box](#the-last-known-port-box)).
-
-### Changing the setting
-
-- **On the device:** use the **Switch ADB to legacy TCP port on boot** switch on the app's main screen.
-- **In the web interface:** use the **Legacy ADB Port Switching** card.
-- **Over HTTP** (send the access code with every request, see [Web Interface and API](#web-interface-and-api)):
+## 排障指令
 
 ```bash
-# turn port switching off (use enabled=true to turn it back on)
-curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=false' http://your-device-ip:9093/api/switchport
-```
-
-`GET /api/status` includes `switchPortEnabled`.
-
-### What changes when it is off
-
-- After boot the app enables Wireless Debugging and checks that Android kept it enabled. It then looks up the Wireless Debugging port, for display only, and stops. The status line reads `Success - wireless debugging enabled (port switch off)`. The lookup never changes the port and never changes whether the boot counts as successful.
-- **Save & Switch** and **Switch Target Port Now** are disabled in the web interface, and `/api/switch` returns `success: false` without doing anything. **Save Port** still stores the target port for when switching is turned back on.
-- Turning the setting off does not undo a switch that has already happened. ADB stays on the target port until `adbd` restarts, for example on reboot.
-- On TCL devices, the step that applies the `AUTO_START` permission when the service starts connects to the target port, so it may not complete while port switching is off.
-
-### The Last known port box
-
-The **Last known port** box in the web interface shows the port ADB is on, or the last port the app knew about:
-
-| The box shows | Meaning |
-|---|---|
-| `Discovery in progress` | The boot configuration, or a manual switch, is running and no port answers yet |
-| A port number | That port accepts connections now. With port switching on this is normally your target port; with it off it is the Wireless Debugging port |
-| `<port> (not responding)` | The app knows this port, but nothing is answering on it now. The number is kept so you can see what it was |
-| `Not found` | The last run failed and no port the app knows about answers. An older port number is not shown, because it is almost never the right one |
-| `Not discovered yet` | Nothing has run since install |
-
-The page checks every 5 seconds, so it can take a few seconds to catch up. The same information is in `GET /api/status` as `currentPort`, `portState` and `lastKnownPort` (see [API.md](API.md)).
-
-## Web Interface and API
-
-The web interface (`http://your-device-ip:9093`) and the HTTP API need a 6-digit **access code**. The device generates it and shows it on the app's main screen. **Generate new code** on that screen replaces it and logs out every browser and script.
-
-- **Browser:** enter the code on the login page. The browser stays logged in for a year, or until you log out or generate a new code.
-- **Scripts:** send the code in an `X-Access-Code` header, or log in once with `POST /api/login` and reuse the session cookie.
-
-```bash
-curl -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/status
-```
-
-Wrong codes are rate limited. Five wrong codes from one address lock that address out for a minute, and each further lockout doubles the wait, up to an hour. Every endpoint, with examples, is documented in [API.md](API.md).
-
-Good to know:
-
-- Use the device's IP address in the URL. Requests that use another hostname, or that come through a reverse proxy, are refused.
-- The server uses plain HTTP, so someone who can watch your network can read the code. Use it on a network you trust.
-- To keep the web server off, turn off **Enable Web Interface on Boot** on the app's main screen.
-
-### Light and dark theme
-
-The web interface follows your browser's light or dark setting. The button at the top right of the page switches between **Auto** (follow the browser), **Light** and **Dark**. The browser remembers the choice for this address, and it applies to the login page too. The choice is stored in the browser only, not on the device.
-
-### Upgrading from a version without the access code
-
-1. Open the app once and note the access code on its main screen.
-2. Add the code to every script, Home Assistant setup or other tool that calls the API (the `X-Access-Code` header).
-3. `/api/switch` and `/api/test` now require `POST`. They used to accept `GET`.
-4. `/api/webserver` now requires `enabled=true` or `enabled=false`. It used to treat a missing value as `true`.
-5. Call the device by its IP address, not by a hostname.
-
-## Troubleshooting
-### Pairing fails
-If pairing fails please open an issue and include your device, version, logs from the web-based gui and/or ADB logs:
-```
+# 查看设备端日志
 adb logcat "adbd:V ADBAutoEnable:V *:S"
+
+# 检查后台前台服务是否运行
+adb shell dumpsys activity services | grep AdbConfigService
 ```
 
-### Boot Configuration Not Running
+## 原作者致谢
 
-Check logs in the web UI at `http://device-ip:9093` or via ADB:
-
-```bash
-adb logcat "adbd:V ADBAutoEnable:V *:S"
-```
-
-Look for:
-- `"Boot event detected, starting ADB configuration service immediately..."`
-- `"Step 0: Immediately enabling wireless debugging setting..."`
-- `"Waiting for WiFi connection..."`
-- `"Successfully configured ADB on port 5555!"`
-
-Without the Secure Settings permission, step 0 is skipped and the log says so instead (see [Secure Settings Permission](#secure-settings-permission)).
-
-### Port 5555 Unreachable After the Device Sleeps
-
-If `adb connect your-device-ip:5555` works after a reboot but fails after the device has been asleep or in standby for a few hours, the device is most likely powering down its network stack. The app only configures ADB at boot, it does not change the device's power policy.
-
-Wake the device (for example with the remote), then try again:
-
-```bash
-adb connect your-device-ip:5555
-```
-
-If it connects after waking, try these:
-
-1. Disable any battery, energy-saving or background-restriction setting for the system network components and this app (on some Android TV builds this is under **Settings → Apps** or **Settings → Device Preferences → Power/Energy**).
-2. Disable any Wi-Fi power-saving or "turn off Wi-Fi in standby" option if your device has one.
-3. If your device supports it, use wired Ethernet for the connection you use to reach 5555, and keep Wi-Fi connected so wireless debugging can still start at boot.
-
-### Web Server Not Accessible
-
-The web server runs on port 9093 in a foreground service. If you can't access it:
-
-1. Check that the service is running:
-   ```bash
-   adb shell dumpsys activity services | grep AdbConfigService
-   ```
-2. Verify the device IP address on the main app screen.
-3. Ensure you are accessing from the same network subnet: `http://device-ip:9093`.
-4. `403 Unrecognized Host header` means the URL uses a hostname or an IP that is not the device's current IP. Use the IP address shown on the main app screen.
-5. `401` means the access code is missing or wrong. The code is on the app's main screen. After a `429`, wait the number of seconds in the message or the `Retry-After` header.
-
-##  How It Works
-
-1. **One-Time Pairing**: App pairs with itself via localhost, storing authentication keys.
-2. **Permission Request**: After pairing, the app asks for `WRITE_SECURE_SETTINGS` through local ADB. Whether the device grants it is shown in the web interface (see [Secure Settings Permission](#secure-settings-permission)).
-3. **Boot Activation**: On device boot, `BootReceiver` instantly launches `AdbConfigService` to satisfy Android 14+ foreground service launch rules.
-4. **Early Setting Enforcement**: With the permission, writes `adb_wifi_enabled = 1` to `Settings.Global` before any network or sleep delays. Without it, this step is skipped.
-5. **Stabilization & Network Wait**: Service waits for an active Wi-Fi/Ethernet IP and allows a 30-second system stabilization period.
-6. **Port Discovery**: Discovers the randomized ADB port using mDNS or a 64-thread parallel socket sweep (`32768–60999`). Skipped when port switching is turned off, except for a lookup (mDNS, then the port scan) that only feeds the **Last known port** box.
-7. **Self-Connection & Switch**: Connects to the local ADB daemon (127.0.0.1 loopback -> device LAN IP fallback) and sends the tcpip:<target_port> command. Skipped when port switching is turned off.
-8. **Done!**: ADB is available on your target port for external connections!
-
-## Technical Details
-
-###  Project Structure
-
-```text
-adb-auto-enable/
-├── app/src/main/java/com/tpn/adbautoenable/
-│   ├── MainActivity.java          # Shows the web UI address, access code and on-device switches
-│   ├── AdbConfigService.java      # Foreground service executing boot sequence
-│   ├── BootReceiver.java          # Instant boot broadcast receiver
-│   ├── AdbHelper.java             # Wire protocol implementation & port switcher
-│   ├── NetworkUtils.java          # Live IP resolution & connectivity checks
-│   ├── AccessControl.java         # Access code, sessions and brute-force limits
-│   ├── PrefsAccessStore.java      # Stores the access code and session hashes
-│   ├── RequestGuard.java          # Host, Origin and request size checks
-│   └── WebServer.java             # NanoHTTPD web server, API and live logs
-├── app/src/main/assets/web/       # Web UI served by WebServer (index.html, login.html, style.css, app.js, login.js, session.js)
-├── app/src/main/AndroidManifest.xml
-├── API.md                         # HTTP API reference
-└── README.md
-```
-
-Authentication keys are generated locally and stored in `/data/data/com.tpn.adbautoenable/files/`.
-
-### Boot Process Flow
-
-```text
-LOCKED_BOOT_COMPLETED / BOOT_COMPLETED → BootReceiver
-  ↓
-Start AdbConfigService Foreground Service (Immediate)
-  ↓
-Start Web Server (port 9093)
-  ↓
-Step 0: Write adb_wifi_enabled = 1 immediately (only with the Secure Settings permission)
-  ↓
-Step 1: Wait for WiFi connection (up to 60s)
-  ↓
-Step 2: Wait for system stabilization (30s)
-  ↓
-No permission and Wireless Debugging off? Stop with a clear status, no retries
-  ↓
-Port switching off? Confirm Wireless Debugging stayed enabled, look up its port for display, then stop
-  ↓
-Step 3: Discover randomized ADB port (mDNS → 64-thread socket sweep fallback)
-  ↓
-Step 4: Connect to ADB daemon (127.0.0.1 loopback → Device LAN IP fallback)
-  ↓
-Send tcpip:<target_port> command
-  ↓
-Success! (with 3 retry attempts if needed)
-```
-
-## Acknowledgments
-
-- Google, for forcing my hardware to update consequently creating this mess
-- [This Home Assistant Issue](https://github.com/home-assistant/core/issues/148359)
-- Uses [NanoHTTPD](https://github.com/NanoHttpd/nanohttpd) for embedded web server
-- Uses [libadb-android](https://github.com/MuntashirAkon/libadb-android) for ADB protocol implementation
+- 上游项目：[mouldybread/adb-auto-enable](https://github.com/mouldybread/adb-auto-enable)
+- 内嵌服务与协议库：[NanoHTTPD](https://github.com/NanoHttpd/nanohttpd)、[libadb-android](https://github.com/MuntashirAkon/libadb-android)

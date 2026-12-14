@@ -128,7 +128,7 @@ public class AdbConfigService extends Service {
         try {
             // Start as foreground service IMMEDIATELY
             Notification notification = createNotification(
-                    isBootConfigMode ? "Starting ADB configuration..." : "Web server running on port " + WEB_SERVER_PORT
+                    isBootConfigMode ? "正在启动 ADB 配置..." : "Web 控制台运行中（端口 " + WEB_SERVER_PORT + "）"
             );
             startForeground(1, notification);
             Log.i(TAG, "Started foreground service with notification");
@@ -186,13 +186,13 @@ public class AdbConfigService extends Service {
                         Log.e(TAG, "Error in configuration thread", e);
                         setPortState(PortState.FAILED);
                         updateStatus("Failed - " + e.getMessage());
-                        updateNotification("Web server running - Boot config failed");
+                        updateNotification("Web 服务运行中 - 开机配置失败");
                     } finally {
                         isConfiguring = false;
                         PortConfigGuard.SHARED.finish();
                     }
                     // Keep web server running
-                    updateNotification("Web server running on port " + WEB_SERVER_PORT);
+                    updateNotification("Web 控制台运行中（端口 " + WEB_SERVER_PORT + "）");
                 }).start();
             }
         } catch (Exception e) {
@@ -306,7 +306,7 @@ public class AdbConfigService extends Service {
 
     private void waitForWifiConnection() throws InterruptedException {
         Log.i(TAG, "Waiting for WiFi connection...");
-        updateNotification("Waiting for WiFi...");
+        updateNotification("正在等待 Wi-Fi 连接...");
         int maxWaitSeconds = 60;
         int waitedSeconds = 0;
 
@@ -322,7 +322,7 @@ public class AdbConfigService extends Service {
             waitedSeconds++;
             if (waitedSeconds % 10 == 0) {
                 Log.i(TAG, "Still waiting for WiFi... (" + waitedSeconds + "s)");
-                updateNotification("Waiting for WiFi... (" + waitedSeconds + "s)");
+                updateNotification("正在等待 Wi-Fi 连接...（" + waitedSeconds + "秒）");
             }
         }
         Log.w(TAG, "WiFi wait timeout - proceeding anyway");
@@ -335,7 +335,7 @@ public class AdbConfigService extends Service {
     private void waitForBootStabilization() throws InterruptedException {
         Log.i(TAG, "Waiting " + INITIAL_BOOT_DELAY_SECONDS + " seconds for system to stabilize...");
         for (int i = INITIAL_BOOT_DELAY_SECONDS; i > 0; i--) {
-            updateNotification("System stabilizing... " + i + "s");
+            updateNotification("等待系统稳定... " + i + "秒");
             Thread.sleep(1000);
             if (i % 10 == 0) {
                 Log.i(TAG, "Boot stabilization: " + i + " seconds remaining");
@@ -347,7 +347,7 @@ public class AdbConfigService extends Service {
     private void configureAdbWithRetries() {
         for (int attempt = 1; attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
             Log.i(TAG, "Configuration attempt " + attempt + " of " + MAX_RETRY_ATTEMPTS);
-            updateNotification("Attempt " + attempt + " of " + MAX_RETRY_ATTEMPTS);
+            updateNotification("第 " + attempt + "/" + MAX_RETRY_ATTEMPTS + " 次配置尝试");
             setPortState(PortState.DISCOVERING);
 
             lastSecureSettingsAction = null;
@@ -370,7 +370,7 @@ public class AdbConfigService extends Service {
 
             if (attempt < MAX_RETRY_ATTEMPTS) {
                 Log.i(TAG, "Attempt " + attempt + " failed, waiting " + RETRY_DELAY_SECONDS + "s before retry...");
-                updateNotification("Failed, retrying in " + RETRY_DELAY_SECONDS + "s...");
+                updateNotification("配置失败，" + RETRY_DELAY_SECONDS + "秒后重试...");
                 try {
                     Thread.sleep(RETRY_DELAY_SECONDS * 1000);
                 } catch (InterruptedException e) {
@@ -387,7 +387,7 @@ public class AdbConfigService extends Service {
         String finalStatus = BootStatusText.failedAfter(MAX_RETRY_ATTEMPTS,
                 getPrefs().getString(KEY_LAST_STATUS, null));
         updateStatus(finalStatus);
-        updateNotification(finalStatus);
+        updateNotification("开机配置失败（已重试 " + MAX_RETRY_ATTEMPTS + " 次）");
     }
 
     /**
@@ -419,7 +419,7 @@ public class AdbConfigService extends Service {
                 + targetPort + " answers; treating ADB as configured");
         setPortState(PortState.SWITCHED, targetPort);
         updateStatus(BootStatusText.targetPortAvailable(targetPort, attemptStatus));
-        updateNotification("Success - ADB on port " + targetPort);
+        updateNotification("成功 - ADB 已运行在端口 " + targetPort);
         return true;
     }
 
@@ -433,7 +433,7 @@ public class AdbConfigService extends Service {
             if (action == SecureSettingsPolicy.Action.STOP) {
                 Log.e(TAG, SecureSettingsPolicy.STOP_STATUS);
                 updateStatus(SecureSettingsPolicy.STOP_STATUS);
-                updateNotification(SecureSettingsPolicy.STOP_STATUS);
+                updateNotification("失败 - 缺少安全设置权限且无线调试未开启");
                 return false;
             }
             if (action == SecureSettingsPolicy.Action.WRITE_SETTINGS) {
@@ -466,7 +466,7 @@ public class AdbConfigService extends Service {
             }
 
             Log.i(TAG, "Step 2: Waiting for ADB service to start...");
-            updateNotification("Waiting for ADB service...");
+            updateNotification("正在等待 ADB 服务就绪...");
             Thread.sleep(15000);
 
             String deviceIP = getDeviceIP();
@@ -479,7 +479,7 @@ public class AdbConfigService extends Service {
             }
 
             Log.i(TAG, "Step 3: Discovering ADB port...");
-            updateNotification("Discovering ADB port...");
+            updateNotification("正在探测无线调试端口...");
             updateStatus("Discovering ADB port...");
 
             AdbHelper adbHelper = new AdbHelper(this);
@@ -487,7 +487,7 @@ public class AdbConfigService extends Service {
             AdbEndpoint endpoint = AdbDiscovery.discover(this);
             if (endpoint == null) {
                 Log.i(TAG, "mDNS failed, falling back to port scan...");
-                updateNotification("mDNS failed, scanning ports...");
+                updateNotification("mDNS 未发现端口，正在扫描...");
                 updateStatus("mDNS failed, scanning ports...");
                 int cachedPort = getPrefs().getInt(KEY_LAST_PORT, -1);
                 endpoint = AdbPortScanner.find(this, cachedPort,
@@ -497,7 +497,7 @@ public class AdbConfigService extends Service {
             if (endpoint == null) {
                 Log.e(TAG, "Could not find ADB port");
                 updateStatus("Failed - port not found");
-                updateNotification("Failed - port not found");
+                updateNotification("失败 - 未找到无线调试端口");
                 return false;
             }
 
@@ -507,7 +507,7 @@ public class AdbConfigService extends Service {
 
             int targetPort = getTargetPort();
             Log.i(TAG, "Step 4: Switching to port " + targetPort + "...");
-            updateNotification("Switching to port " + targetPort + "...");
+            updateNotification("正在切换至端口 " + targetPort + "...");
             updateStatus("Switching to port " + targetPort + "...");
 
             // Loopback first (avoids hangs on some devices), then the resolved LAN
@@ -528,35 +528,35 @@ public class AdbConfigService extends Service {
                     Log.e(TAG, "tcpip command succeeded but target port "
                             + targetPort + " is not reachable");
                     updateStatus("Failed - target port not reachable");
-                    updateNotification("Failed - target port not reachable");
+                    updateNotification("失败 - 目标端口不可达");
                     return false;
                 }
                 Log.i(TAG, "Successfully configured ADB at " + verifiedHost + ":" + targetPort + "!");
                 setPortState(PortState.SWITCHED, targetPort);
                 updateStatus("Success - ADB at " + verifiedHost + ":" + targetPort);
-                updateNotification("Success - ADB on port " + targetPort);
+                updateNotification("成功 - ADB 已运行在端口 " + targetPort);
                 return true;
             } else {
                 Log.e(TAG, "Failed to switch to port " + targetPort);
                 updateStatus("Failed - could not switch port");
-                updateNotification("Failed - could not switch port");
+                updateNotification("失败 - 无法切换端口");
                 return false;
             }
 
         } catch (SecurityException e) {
             Log.e(TAG, "Permission denied - grant WRITE_SECURE_SETTINGS via ADB", e);
             updateStatus("Failed - permission denied");
-            updateNotification("Failed - permission denied");
+            updateNotification("失败 - 权限被拒绝");
             return false;
         } catch (InterruptedException e) {
             Log.e(TAG, "Thread interrupted", e);
             updateStatus("Failed - interrupted");
-            updateNotification("Failed - interrupted");
+            updateNotification("失败 - 执行被中断");
             return false;
         } catch (Exception e) {
             Log.e(TAG, "Unexpected error", e);
             updateStatus("Failed - " + e.getMessage());
-            updateNotification("Failed - error");
+            updateNotification("失败 - 发生异常");
             return false;
         }
     }
@@ -573,7 +573,7 @@ public class AdbConfigService extends Service {
      */
     private boolean verifyWirelessDebuggingEnabled() throws InterruptedException {
         Log.i(TAG, "Port switching is disabled by preference; only enabling wireless debugging");
-        updateNotification("Verifying wireless debugging...");
+        updateNotification("正在校验无线调试状态...");
         updateStatus("Verifying wireless debugging...");
         Thread.sleep(WIRELESS_DEBUGGING_VERIFY_DELAY_MS);
 
@@ -581,13 +581,13 @@ public class AdbConfigService extends Service {
         if (enabled == 1) {
             Log.i(TAG, "Wireless debugging is enabled; port switch skipped");
             updateStatus("Success - wireless debugging enabled (port switch off)");
-            updateNotification("Success - wireless debugging enabled");
+            updateNotification("成功 - 无线调试已开启");
             return true;
         }
 
         Log.e(TAG, "Wireless debugging was turned off again by Android");
         updateStatus("Failed - Android turned wireless debugging off");
-        updateNotification("Failed - wireless debugging turned off");
+        updateNotification("失败 - 系统已关闭无线调试");
         return false;
     }
 
@@ -600,11 +600,11 @@ public class AdbConfigService extends Service {
     private void discoverPortForDisplay() {
         try {
             Log.i(TAG, "Port switching is off; looking up the wireless debugging port for display");
-            updateNotification("Looking for the wireless debugging port...");
+            updateNotification("正在查找无线调试端口...");
             AdbEndpoint endpoint = AdbDiscovery.discover(this);
             if (endpoint == null) {
                 Log.i(TAG, "mDNS found nothing, falling back to port scan for display");
-                updateNotification("mDNS failed, scanning ports...");
+                updateNotification("mDNS 未发现端口，正在扫描...");
                 int cachedPort = getPrefs().getInt(KEY_LAST_PORT, -1);
                 endpoint = AdbPortScanner.find(this, cachedPort, new AdbTlsProbe());
             }
@@ -711,10 +711,10 @@ public class AdbConfigService extends Service {
     private void createNotificationChannel() {
         NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
-                "ADB Configuration",
+                "ADB 自动配置",
                 NotificationManager.IMPORTANCE_LOW
         );
-        channel.setDescription("ADB auto-configuration service");
+        channel.setDescription("ADB 自动无线调试后台服务");
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager != null) {
             manager.createNotificationChannel(channel);
@@ -723,7 +723,7 @@ public class AdbConfigService extends Service {
 
     private Notification createNotification(String text) {
         return new Notification.Builder(this, CHANNEL_ID)
-                .setContentTitle("ADB Auto-Enable")
+                .setContentTitle("ADB 自动无线调试")
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.ic_menu_preferences)
                 .build();

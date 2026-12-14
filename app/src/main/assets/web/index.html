@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light dark">
-    <title>ADB Auto-Enable Configuration</title>
+    <title>ADB 自动无线调试控制台</title>
     <script>
         (function () {
             try {
@@ -18,149 +18,185 @@
     <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-    <div id="top-status-bar" class="status-bar success">
-        <div class="spinner" id="status-spinner"></div>
-        <span id="status-text">System Ready</span>
+    <div class="container">
+        <div id="top-status-bar" class="status-bar success">
+            <div class="spinner" id="status-spinner"></div>
+            <span id="status-text">系统就绪</span>
+        </div>
+
+        <div class="page-header">
+            <div class="brand">
+                <span class="brand-dot"></span>
+                <h1>ADB 自动无线调试</h1>
+            </div>
+            <div class="btn-row">
+                <button type="button" id="theme-toggle" class="theme-toggle">主题：自动</button>
+                <button type="button" onclick="logout()" class="theme-toggle">退出</button>
+            </div>
+        </div>
+
+        <div class="grid">
+            <div class="card span-2">
+                <div class="card-head">
+                    <h2>运行状态</h2>
+                    <button type="button" onclick="refreshStatus()" class="secondary" style="height:32px;padding:0 12px;font-size:13px;">刷新</button>
+                </div>
+                <div class="metrics-grid" id="status-display">
+                    <div class="metric-box">
+                        <div class="metric-label">配对状态</div>
+                        <div class="metric-value" id="pairing-status">加载中...</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="metric-label">目标端口</div>
+                        <div class="metric-value" id="port-status">加载中...</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="metric-label">设备 IP</div>
+                        <div class="metric-value mono">{{deviceIP}}</div>
+                    </div>
+                    <div class="metric-box">
+                        <div class="metric-label">最近已知端口</div>
+                        <div class="metric-value mono" id="current-port">加载中...</div>
+                    </div>
+                    <div class="metric-box wide">
+                        <div class="metric-label">上次开机状态</div>
+                        <div class="metric-value" id="last-status">加载中...</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card" id="pairing-card">
+                <div class="card-head">
+                    <h2>初次配对</h2>
+                </div>
+                <div class="instruction">设置 → 开发者选项 → 无线调试 → 使用配对码配对设备</div>
+                <div class="form-row">
+                    <input type="text" id="pair-code" placeholder="6 位配对码" />
+                    <input type="number" id="pair-port" placeholder="配对端口" />
+                </div>
+                <div class="btn-row">
+                    <button type="button" onclick="pairDevice()" class="primary">立即配对</button>
+                </div>
+            </div>
+
+            <div class="card" id="paired-card" style="display:none">
+                <div class="card-head">
+                    <h2>配对凭据</h2>
+                    <span class="status good">已绑定</span>
+                </div>
+                <div class="btn-row">
+                    <button type="button" onclick="resetPairing()" class="danger">重置配对</button>
+                </div>
+            </div>
+
+            <div class="card" id="secure-settings-card" style="display:none">
+                <div class="card-head">
+                    <h2>安全设置权限</h2>
+                    <span class="status bad">未授权</span>
+                </div>
+                <div class="status-list">
+                    <div class="status-row">
+                        <span class="status-label">无线调试</span>
+                        <span class="status-value" id="wireless-debugging-status">加载中...</span>
+                    </div>
+                </div>
+                <div class="btn-row">
+                    <button type="button" id="secure-settings-retry-button" onclick="retrySecureSettingsPermission()" class="primary">重新申请权限</button>
+                </div>
+            </div>
+
+            <div class="card" id="keepalive-card">
+                <div class="card-head">
+                    <h2>后台保活引导</h2>
+                </div>
+                <div class="status-list">
+                    <div class="status-row">
+                        <span class="status-label">电池优化</span>
+                        <span class="status-value" id="battery-exempt-status">加载中...</span>
+                    </div>
+                    <div class="status-row">
+                        <span class="status-label">设备系统</span>
+                        <span class="status-value" id="vendor-name">-</span>
+                    </div>
+                    <div class="status-row">
+                        <span class="status-label">操作路径</span>
+                        <span class="status-value" id="keepalive-guide">-</span>
+                    </div>
+                </div>
+                <div class="btn-row">
+                    <button type="button" onclick="openKeepAlive('battery')" class="secondary">忽略电池优化</button>
+                    <button type="button" id="vendor-keepalive-btn" onclick="openKeepAlive('vendor')">打开应用启动管理</button>
+                </div>
+            </div>
+
+            <div class="card" id="port-config-card">
+                <div class="card-head">
+                    <h2>目标端口配置</h2>
+                </div>
+                <div class="form-row">
+                    <input type="number" id="target-port-input" placeholder="目标端口" />
+                </div>
+                <div class="btn-row">
+                    <button type="button" onclick="saveTargetPort()" class="secondary">保存端口</button>
+                    <button type="button" id="save-switch-button" onclick="saveAndSwitchPort()" class="warning">保存并切换</button>
+                </div>
+                <div id="port-switch-off-note" class="info">当前已关闭端口切换，仅可保存端口。</div>
+            </div>
+
+            <div class="card" id="switch-port-card">
+                <div class="card-head">
+                    <h2>开机端口切换</h2>
+                </div>
+                <div class="status-list">
+                    <div class="status-row">
+                        <span class="status-label">切换开关</span>
+                        <span class="status-value" id="switch-port-status">加载中...</span>
+                    </div>
+                </div>
+                <div class="btn-row">
+                    <button type="button" id="switch-port-off-btn" onclick="toggleSwitchPort(false)" class="warning">关闭端口切换</button>
+                    <button type="button" id="switch-port-on-btn" onclick="toggleSwitchPort(true)" class="secondary" style="display:none">开启端口切换</button>
+                </div>
+            </div>
+
+            <div class="card" id="switch-card">
+                <div class="card-head">
+                    <h2>切换目标端口</h2>
+                </div>
+                <div class="btn-row">
+                    <button type="button" onclick="switchPort()" class="primary">立即切换端口</button>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h2>服务与自检</h2>
+                </div>
+                <div class="btn-row">
+                    <button type="button" onclick="runTest()" class="primary">运行开机测试</button>
+                    <button type="button" onclick="toggleWebServer(true)" class="secondary">开启 Web</button>
+                    <button type="button" onclick="toggleWebServer(false)" class="danger">关闭 Web</button>
+                </div>
+            </div>
+
+            <div class="card span-2">
+                <div class="card-head">
+                    <h2>实时日志</h2>
+                    <div class="logs-actions">
+                        <span id="paused-indicator" class="paused" style="display:none">已暂停自动刷新</span>
+                        <button type="button" id="copy-logs-btn" onclick="copyLogs()" class="secondary" style="height:32px;padding:0 12px;font-size:13px;">复制日志</button>
+                    </div>
+                </div>
+                <div id="logs-container">正在加载日志...</div>
+            </div>
+        </div>
     </div>
 
-    <div class="page-header">
-        <h1>🔧 ADB Auto-Enable Configuration</h1>
-        <button type="button" id="theme-toggle" class="theme-toggle">🌓 Auto</button>
-    </div>
-    
-    <div class="card">
-        <h2>📊 System Status</h2>
-        <div id="status-display">
-            <div class="status-row">
-                <div class="status-label">Pairing Status:</div>
-                <div class="status-value" id="pairing-status">Loading...</div>
-            </div>
-            <div class="status-row">
-                <div class="status-label">ADB Target Port:</div>
-                <div class="status-value" id="port-status">Loading...</div>
-            </div>
-            <div class="status-row">
-                <div class="status-label">Device IP:</div>
-                <div class="status-value">{{deviceIP}}</div>
-            </div>
-            <div class="status-row">
-                <div class="status-label">Last Boot Status:</div>
-                <div class="status-value" id="last-status">Loading...</div>
-            </div>
-            <div class="status-row">
-                <div class="status-label">Last known port:</div>
-                <div class="status-value" id="current-port">Loading...</div>
-            </div>
-        </div>
-        <button onclick="refreshStatus()">🔄 Refresh Status</button>
-        <button onclick="logout()" class="secondary">🚪 Log out</button>
-    </div>
-    
-    <div class="card" id="pairing-card">
-        <h2>🔐 Initial Pairing (One-Time Setup)</h2>
-        <div class="instruction">
-            <strong>Step 1:</strong> On your Android device, go to:<br>
-            <strong>Settings → Developer Options → Wireless Debugging</strong><br>
-            Tap <strong>"Pair device with pairing code"</strong><br><br>
-            <strong>Step 2:</strong> Copy the pairing code and port shown and enter them below:<br>
-        </div>
-        <div>
-            <input type="text" id="pair-code" placeholder="Pairing Code" />
-            <input type="number" id="pair-port" placeholder="Pairing Port" />
-            <button onclick="pairDevice()">🔗 Pair Device</button>
-        </div>
-        <p><em>After pairing, the app will attempt to automatically grant itself permissions. Check the status above to verify.</em></p>
-    </div>
-    
-    <div class="card" id="paired-card" style="display:none">
-        <h2>✅ Device Paired</h2>
-        <div class="instruction">Your device is successfully paired and ready to use!</div>
-        <button onclick="resetPairing()" class="danger">🔄 Reset Pairing</button>
-    </div>
-    
-    <div class="card" id="secure-settings-card" style="display:none">
-        <h2>🔑 Secure Settings Permission</h2>
-        <div class="instruction">
-            The app does not have the Secure Settings permission, so it cannot turn wireless debugging on by itself.
-            Boot setup still works while wireless debugging is already on, and stops with a clear message when it is off.
-            Some devices block this permission until a developer security option is allowed in the device settings.
-        </div>
-        <div class="status-row">
-            <div class="status-label">Permission:</div>
-            <div class="status-value"><span class="status bad">✗ Not available</span></div>
-        </div>
-        <div class="status-row">
-            <div class="status-label">Wireless debugging:</div>
-            <div class="status-value" id="wireless-debugging-status">Loading...</div>
-        </div>
-        <button id="secure-settings-retry-button" onclick="retrySecureSettingsPermission()">🔑 Request Permission Again</button>
-    </div>
-    
-    <div class="card" id="port-config-card">
-        <h2>⚙️ Target Port Configuration</h2>
-        <div class="instruction">
-            Configure the target TCP port and switch immediately:
-        </div>
-        <div>
-            <input type="number" id="target-port-input" placeholder="Target Port" />
-            <button onclick="saveTargetPort()" class="secondary">💾 Save Port</button>
-            <button id="save-switch-button" onclick="saveAndSwitchPort()" class="warning">💾 Save & Switch</button>
-        </div>
-        <div id="port-switch-off-note" class="info">Port switching is turned off, so Save &amp; Switch is disabled. Saving the port only stores it for when port switching is turned back on.</div>
-    </div>
-    
-    <div class="card" id="switch-port-card">
-        <h2>🔀 Legacy ADB Port Switching</h2>
-        <div class="instruction">
-            When on, the app switches ADB to the target port after boot. When off, the app only enables Wireless Debugging and leaves the port alone.
-        </div>
-        <div class="status-row">
-            <div class="status-label">Port switching:</div>
-            <div class="status-value" id="switch-port-status">Loading...</div>
-        </div>
-        <button id="switch-port-off-btn" onclick="toggleSwitchPort(false)" class="warning">⏸️ Turn Off Port Switching</button>
-        <button id="switch-port-on-btn" onclick="toggleSwitchPort(true)" class="secondary" style="display:none">▶️ Turn On Port Switching</button>
-    </div>
-    
-    <div class="card" id="switch-card">
-        <h2>🔄 Switch Target Port</h2>
-        <div class="instruction">
-            After pairing and enabling wireless debugging, switch ADB to your target port:
-        </div>
-        <button onclick="switchPort()">🔀 Switch Target Port Now</button>
-    </div>
-    
-    <div class="card">
-        <h2>🌐 Web Interface Control</h2>
-        <div class="instruction">
-            Disable the web server to run completely silent on future boots and reduce resource usage:
-        </div>
-        <button onclick="toggleWebServer(false)" class="danger">🛑 Disable Web Server</button>
-        <button onclick="toggleWebServer(true)" class="secondary">🟢 Enable Web Server</button>
-    </div>
-
-    <div class="card">
-        <h2>🧪 Testing</h2>
-        <div class="instruction">
-            Test the full boot configuration sequence:
-        </div>
-        <button onclick="runTest()">▶️ Run Test Now</button>
-    </div>
-    
-    <div class="card">
-        <h2>📋 Live Logs</h2>
-        <div class="logs-controls">
-            <button onclick="copyLogs()" class="secondary">📋 Copy to Clipboard</button>
-            <span id="paused-indicator" class="paused" style="display:none">Auto-refresh paused</span>
-        </div>
-        <div id="logs-container">Loading logs...</div>
-    </div>
-    
     <script>
         (function () {
             var KEY = 'adb-theme';
             var modes = ['auto', 'light', 'dark'];
-            var labels = {auto: '🌓 Auto', light: '☀️ Light', dark: '🌙 Dark'};
+            var labels = {auto: '主题：自动', light: '主题：浅色', dark: '主题：深色'};
             var button = document.getElementById('theme-toggle');
             var current = 'auto';
             try {
@@ -176,7 +212,7 @@
                     document.documentElement.setAttribute('data-theme', mode);
                 }
                 button.textContent = labels[mode];
-                button.setAttribute('aria-label', 'Theme: ' + mode + '. Click to change.');
+                button.setAttribute('aria-label', labels[mode]);
             }
             button.addEventListener('click', function () {
                 current = modes[(modes.indexOf(current) + 1) % modes.length];

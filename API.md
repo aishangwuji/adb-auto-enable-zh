@@ -1,242 +1,88 @@
-# HTTP API
+# HTTP API 参考
 
-The app's web server listens on port `9093` of the device. The built-in web interface is a client of this API, so everything you can do in the interface you can do from a script.
+应用内置 Web 服务监听设备 `9093` 端口。网页控制台与配套 CLI（[`cli/aae.py`](cli/README.md)）均基于本组接口工作。
 
-Examples use `your-device-ip` for the device and `123456` for the access code.
+示例约定设备地址为 `your-device-ip`，访问码为 `123456`：
 
 ```bash
 curl -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/status
 curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/switch
 ```
 
-## Authentication
+## 认证与限流
 
-Every endpoint except `POST /api/login` needs the 6-digit access code. The code is shown on the main screen of the app on the device. The **Generate new code** button there replaces it and logs out every browser and script.
+除 `POST /api/login` 及登录页静态资源外，所有接口均需通过以下任一方式认证：
 
-There are two ways to use it:
+1. **请求头携带**：每次请求发送 `X-Access-Code: 123456`
+2. **会话 Cookie**：先调用 `POST /api/login`（表单字段 `code`）获取 `adb_session` Cookie（`HttpOnly`、`SameSite=Strict`，有效期 1 年；手机端重置访问码后立即失效）
 
-1. Send it on every request in the `X-Access-Code` header:
+### 防爆破限流
 
-   ```bash
-   curl -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/status
-   ```
+- 单一来源 IP 连续输错 5 次访问码锁定 1 分钟，后续每次锁定等待时间翻倍，最高 1 小时。
+- 10 分钟内全网累计 20 次错误将触发全局锁定，返回 `429` 与 `Retry-After` 响应头（秒）。
+- 已持有有效 `adb_session` Cookie 的请求不受未登录错码限流影响。
 
-2. Log in once and reuse the session cookie. The cookie is `HttpOnly`, `SameSite=Strict` and lasts one year. A new code invalidates it.
+## 安全守卫校验
 
-   ```bash
-   curl -c cookies.txt -d 'code=123456' http://your-device-ip:9093/api/login
-   curl -b cookies.txt http://your-device-ip:9093/api/status
-   ```
-
-Browsers without a session see a login page instead of the web interface.
-
-### Rate limits
-
-- After 5 wrong codes from one address, that address is locked out for 1 minute. Each further lockout doubles the wait, up to 1 hour.
-- 20 wrong codes within 10 minutes from any addresses lock out everyone, including requests with the right code, until the window clears.
-- Requests that use a valid session cookie are not affected.
-- Lockout counters are kept in memory and reset when the web server restarts.
-
-A locked-out request gets `429` with a `Retry-After` header (seconds).
-
-## Request checks
-
-These checks run before the access code is looked at.
-
-| Check | Result |
+| 校验项 | 未通过状态码 |
 |---|---|
-| The `Host` header must be the device's current IP address, `127.0.0.1`, `localhost` or `[::1]`, with port `9093`. Other hostnames are refused, including DNS names that point at the device | `403` |
-| A `POST` whose `Origin` header (or `Referer`, when there is no `Origin`) is not this server is refused. Requests with neither header, such as `curl`, are not affected | `403` |
-| Request bodies of 1024 bytes or more are refused | `413` |
-| `OPTIONS` requests, and any method other than `GET` or `HEAD` outside `/api/` | `405` |
+| `Host` 头必须是设备当前 IP、`127.0.0.1`、`localhost` 或 `[::1]` 搭配端口 `9093` | `403` |
+| 非 `GET`/`HEAD` 请求若携带 `Origin` 或 `Referer`，必须与服务端同源 | `403` |
+| 请求体大于等于 1024 字节 | `413` |
+| `OPTIONS` 或 `/api/` 外非 `GET`/`HEAD` 方法 | `405` |
 
-Use the device's IP address in the URL, not a hostname. A reverse proxy or a hostname in front of the device is refused. If the device's IP changes, use the new one.
+## 请求与响应格式
 
-Every response carries `X-Frame-Options: DENY`, a `Content-Security-Policy` that forbids framing, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` and `Cross-Origin-Resource-Policy: same-origin`. No CORS headers are sent, so other websites cannot read API responses.
+- 请求参数采用表单编码（`application/x-www-form-urlencoded`）。
+- 成功返回 `{"success":true,"message":"..."}`，错误返回 `{"error":"..."}`。
 
-## Requests and responses
-
-- Send request data as form fields (`application/x-www-form-urlencoded`), which is what `curl -d` does.
-- Each endpoint accepts one method. Any other method returns `405` with an `Allow` header.
-- Success: `{"success":true,"message":"..."}`. Failure: `{"error":"..."}`. Every string value is JSON-escaped.
-- A `500` never contains exception details. They are only written to the device log.
-
-| Status | Meaning |
+| HTTP 状态码 | 含义 |
 |---|---|
-| `200` | Success. `/api/switch` also answers `200` with `"success":false` when port switching is turned off, or when another port configuration is already running. `/api/permission` answers `200` with `"success":false` and a message when the permission was not granted |
-| `400` | Missing or invalid input |
-| `401` | No code, a wrong code, or a session that is no longer valid |
-| `403` | Refused `Host` or `Origin` |
-| `404` | Unknown path under `/api/` (after authentication) |
-| `405` | Wrong method |
-| `413` | Request body too large |
-| `429` | Too many wrong codes, or a pairing attempt less than 3 seconds after the previous one |
-| `500` | Server error. See the device log |
+| `200` | 成功（`/api/switch` 与 `/api/permission` 在业务拒绝/已关闭时也会返回 `200` 与 `"success":false`） |
+| `400` | 缺少参数或格式非法 |
+| `401` | 未提供访问码、访问码错误或会话失效 |
+| `403` | `Host` 或 `Origin` 校验拒绝 |
+| `404` | `/api/` 下未知路径 |
+| `405` | 请求方法不支持 |
+| `413` | 请求体过大 |
+| `429` | 错误次数过多触发限流，或 3 秒内重复触发配对 |
+| `500` | 服务端内部异常（具体堆栈仅记录于设备 `logcat`） |
 
-## Endpoints
+## 接口列表
 
-| Endpoint | Purpose |
-|---|---|
-| `POST /api/login` | Log in with the access code |
-| `POST /api/logout` | End the session |
-| `GET /api/status` | Current state |
-| `POST /api/pair` | Pair the app with Wireless Debugging |
-| `POST /api/permission` | Ask for the Secure Settings permission again |
-| `POST /api/reset` | Forget the pairing |
-| `POST /api/port` | Store the target port |
-| `POST /api/switchport` | Turn port switching on or off |
-| `POST /api/switch` | Switch ADB to the target port now |
-| `POST /api/test` | Run the boot configuration sequence |
-| `GET /api/logs` | App log |
-| `POST /api/webserver` | Store the web server setting |
-
-### `POST /api/login`
-
-Form field `code`: the access code (spaces are ignored). On success returns `{"success":true,"message":"Logged in"}` and sets the `adb_session` cookie. A wrong code returns `401` and counts towards the lockouts.
-
-```bash
-curl -c cookies.txt -d 'code=123456' http://your-device-ip:9093/api/login
-```
-
-### `POST /api/logout`
-
-Ends the session that sent the cookie and clears the cookie.
-
-```bash
-curl -b cookies.txt -X POST http://your-device-ip:9093/api/logout
-```
-
-### `GET /api/status`
-
-Returns the current state.
-
-| Field | Type | Meaning |
+| 端点 | 用途 | 表单参数 |
 |---|---|---|
-| `lastStatus` | string | Result of the last boot configuration run |
-| `currentPort` | number | Port ADB is reachable on (the target port, or the last known port), or `-1` if none |
-| `isPaired` | boolean | Whether pairing has completed |
-| `adb5555Available` | boolean | Whether the **target** port (not necessarily 5555) accepts connections |
-| `targetPort` | number | Configured target port |
-| `webServerEnabled` | boolean | Stored web server setting |
-| `switchPortEnabled` | boolean | Whether port switching is on |
-| `portState` | string | How the last port configuration run is going or ended. One of the values below |
-| `lastKnownPort` | number | The last port ADB was known to be on, or `-1` if none: the Wireless Debugging port once it is found, the target port once the switch to it is verified. It is not checked for reachability |
-| `secureSettingsGranted` | boolean | Whether the app holds the Secure Settings permission (`WRITE_SECURE_SETTINGS`). Read on every request |
-| `wirelessDebuggingOn` | boolean | Whether Wireless Debugging is on. A value that cannot be read counts as off |
+| `POST /api/login` | 使用访问码登录并下发 Cookie | `code` |
+| `POST /api/logout` | 注销当前会话并清除 Cookie | — |
+| `GET /api/status` | 获取设备当前状态与端口状态机 | — |
+| `POST /api/pair` | 与本机无线调试配对 | `port`, `code` |
+| `POST /api/permission` | 同步重试申请 `WRITE_SECURE_SETTINGS` | — |
+| `POST /api/reset` | 清除配对标志与本地 ADB 密钥 | — |
+| `POST /api/port` | 仅保存目标 TCP 端口（不触发切换） | `port` |
+| `POST /api/switchport` | 开启或关闭开机自动切端口 | `enabled`（`true`/`false`） |
+| `POST /api/switch` | 异步发起端口切换 | — |
+| `POST /api/test` | 异步触发完整开机配置流程测试 | — |
+| `GET /api/logs` | 读取 `logcat -d -s ADBAutoEnable:*` | — |
+| `POST /api/webserver` | 保存 Web 服务开关（设 `false` 将延时停止服务） | `enabled`（`true`/`false`） |
+| `POST /api/keepalive` | 在手机端拉起电池优化弹窗或厂商后台保活页面 | `action`（`battery` / `vendor`） |
 
-`portState` is one of:
+### `GET /api/status` 字段说明
 
-| Value | Meaning |
-|---|---|
-| `unknown` | Nothing has run since install, or a run was started and never finished (see below) |
-| `discovering` | The boot configuration, or a manual switch, is running. A port may not have been found yet |
-| `discovered` | A Wireless Debugging port was found. This is the final state when port switching is off |
-| `switched` | ADB was switched to the target port and the target port accepted connections |
-| `failed` | The last run ended without success: no port was found, the switch failed, or the target port did not come up |
-
-A `discovering` state that has not been refreshed for 2 minutes, or that was left by a previous boot, is reported as `unknown`, so a service that was killed mid-run does not look busy forever.
-
-`currentPort` says what is reachable now. `portState` says how the last run ended. They can disagree: after a manual switch that could not find a port again, `portState` is `failed` while `currentPort` may still be the target port. Trust `currentPort` for "can I connect", and `portState` for "what happened".
-
-`lastStatus` only describes the last boot configuration run. A manual switch with `/api/switch` updates `portState` and `lastKnownPort` but not `lastStatus`, so afterwards they can describe different runs. For example, `lastStatus` can still report a boot with port switching off while `portState` is `switched`.
-
-With port switching off, the boot configuration still looks up the Wireless Debugging port, for display only. It never switches the port and never changes whether the boot counts as successful. `portState` ends as `discovered` with that port in `lastKnownPort`, or as `failed` if none was found.
-
-```bash
-curl -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/status
-```
-
-### `POST /api/pair`
-
-Pairs the app with the device's own Wireless Debugging.
-
-Form fields: `port`, the pairing port (1 to 65535), and `code`, the 6-digit pairing code shown by Android (not the access code; spaces are ignored). Returns `400` if either is missing or invalid, `429` if another pairing attempt was made in the last 3 seconds, and `500` if pairing fails. On success the app then tries, in the background, to grant itself `WRITE_SECURE_SETTINGS`. The pairing code is not written to the log.
-
-```bash
-curl -X POST -H 'X-Access-Code: 123456' -d 'port=37123&code=654321' http://your-device-ip:9093/api/pair
-```
-
-### `POST /api/permission`
-
-Asks for `WRITE_SECURE_SETTINGS` again, the same way pairing does, and waits for the result. That can take several seconds, because the Wireless Debugging port may have to be looked up first. No form fields.
-
-The answer says what happened. `"success":true` means the app now holds the permission. Otherwise the response is `200` with `"success":false` and one of these messages: the device refused the permission, the device is not paired, or the Wireless Debugging port was not found. A refusal is an expected outcome, not an error. Only one request runs at a time; a second one gets `"success":false` until the first finishes. Check `secureSettingsGranted` in `/api/status` for the current state.
-
-```bash
-curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/permission
-```
-
-### `POST /api/reset`
-
-Clears the paired flag and deletes the stored ADB keys. Pair again afterwards.
-
-```bash
-curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/reset
-```
-
-### `POST /api/port`
-
-Stores the target port. Form field `port`, an integer from 1 to 65535. Returns `400` for a missing, non-numeric or out-of-range value. It does not switch the port; use `/api/switch` for that.
-
-```bash
-curl -X POST -H 'X-Access-Code: 123456' -d 'port=5555' http://your-device-ip:9093/api/port
-```
-
-### `POST /api/switchport`
-
-Turns port switching on or off. Form field `enabled`, which must be exactly `true` or `false` (case-insensitive); anything else returns `400`. The response includes `switchPortEnabled`.
-
-```bash
-curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=false' http://your-device-ip:9093/api/switchport
-```
-
-### `POST /api/switch`
-
-Starts a port switch in the background and returns immediately. Check `/api/logs` and `/api/status` for the result: `portState` becomes `switched` once the target port accepts connections, or `failed`. When port switching is turned off it does nothing and returns `"success":false`. It also returns `"success":false` without starting when the boot configuration or another switch is still running.
-
-```bash
-curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/switch
-```
-
-### `POST /api/test`
-
-Starts the boot configuration sequence in the background and returns immediately. If the boot configuration or a manual switch is already running, the request is ignored and only noted in the log.
-
-```bash
-curl -X POST -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/test
-```
-
-### `GET /api/logs`
-
-Returns `{"logs":"..."}`, the output of `logcat -d -s ADBAutoEnable:*`.
-
-```bash
-curl -H 'X-Access-Code: 123456' http://your-device-ip:9093/api/logs
-```
-
-### `POST /api/webserver`
-
-Stores the web server setting. Form field `enabled`, which must be exactly `true` or `false` (case-insensitive); anything else, including a missing field, returns `400`. Setting it to `false` stops the server about half a second later, and you then have to start it again from the app on the device. Setting it to `true` while the server is running only stores the setting.
-
-```bash
-curl -X POST -H 'X-Access-Code: 123456' -d 'enabled=true' http://your-device-ip:9093/api/webserver
-```
-
-## Static content
-
-`/style.css`, `/login.js` and `/session.js` are served without the code. `GET /` returns the web interface when authenticated and the login page otherwise. `/app.js` needs authentication. Any other `GET` path outside `/api/` behaves like `GET /`.
-
-## Changes from earlier versions
-
-- Every endpoint now needs the access code.
-- `/api/switch` and `/api/test` used to accept `GET` and now require `POST`.
-- `/api/webserver` used to treat a missing `enabled` field as `true` and now returns `400`.
-- Wrong methods return `405` and unknown API paths return a JSON `404`, where they used to return the web page.
-- Requests with another `Host`, a cross-origin `Origin`, or a body of 1024 bytes or more are refused.
-- `/api/status` has two new fields, `portState` and `lastKnownPort`. `currentPort` is unchanged.
-- `/api/status` has two more fields, `secureSettingsGranted` and `wirelessDebuggingOn`, and there is a new endpoint, `POST /api/permission`.
-
-## Limitations
-
-- The code and cookie travel over plain HTTP, so someone who can watch the network can read them.
-- A 6-digit code behind a rate limit slows guessing but does not stop an attacker who can watch the traffic.
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `lastStatus` | string | 最近一次开机配置的原始状态字符串 |
+| `currentPort` | number | 当前可连通端口（目标端口或最近已知端口），不可达时为 `-1` |
+| `isPaired` | boolean | 是否已完成配对 |
+| `adb5555Available` | boolean | 当前配置的目标端口是否可连通 |
+| `targetPort` | number | 已保存的目标 TCP 端口 |
+| `webServerEnabled` | boolean | Web 服务开机启用开关 |
+| `switchPortEnabled` | boolean | 开机切换端口开关 |
+| `portState` | string | 端口配置状态机：`unknown` / `discovering` / `discovered` / `switched` / `failed` |
+| `lastKnownPort` | number | 最近一次探测到的端口（不做实时连通性校验），未知时为 `-1` |
+| `secureSettingsGranted` | boolean | 是否持有 `WRITE_SECURE_SETTINGS` 权限 |
+| `wirelessDebuggingOn` | boolean | 系统当前无线调试开关状态 |
+| `batteryExempt` | boolean | 是否已被系统忽略电池优化 |
+| `vendor` | string | 厂商标识（`honor` / `huawei` / `xiaomi` / `vivo` / `oppo` / `samsung` / `generic`） |
+| `vendorName` | string | 厂商系统展示名称 |
+| `keepAliveButton` | string | 厂商保活跳转按钮文案 |
+| `keepAliveGuide` | string | 厂商保活极简操作路径 |

@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html>
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="color-scheme" content="light dark">
-    <title>ADB Auto-Enable - Log in</title>
+    <title>ADB 自动无线调试 - 登录</title>
     <script>
         (function () {
             try {
@@ -18,28 +18,33 @@
     <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-    <div class="page-header">
-        <h1>🔧 ADB Auto-Enable</h1>
-        <button type="button" id="theme-toggle" class="theme-toggle">🌓 Auto</button>
-    </div>
-
-    <div class="card">
-        <h2>🔑 Access code required</h2>
-        <div class="instruction">
-            Enter the 6-digit access code shown on the device, on the main screen of the ADB Auto-Enable app.
+    <div class="auth-shell">
+        <div class="page-header auth-header">
+            <div class="brand">
+                <span class="brand-dot"></span>
+                <h1>ADB 自动无线调试</h1>
+            </div>
+            <button type="button" id="theme-toggle" class="theme-toggle">自动</button>
         </div>
-        <form id="login-form">
-            <input type="text" id="code" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="123 456" autofocus />
-            <button type="submit">Log in</button>
-        </form>
-        <div id="login-error" class="error"></div>
+
+        <div class="card auth-card">
+            <div class="card-head">
+                <h2>访问码验证</h2>
+            </div>
+            <div class="instruction">请输入手机端应用主界面显示的 6 位访问码</div>
+            <form id="login-form" class="form-row">
+                <input type="text" id="code" class="code-input" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000" autofocus />
+                <button type="submit" class="primary full-btn">登录控制台</button>
+            </form>
+            <div id="login-error" class="error"></div>
+        </div>
     </div>
 
     <script>
         (function () {
             var KEY = 'adb-theme';
             var modes = ['auto', 'light', 'dark'];
-            var labels = {auto: '🌓 Auto', light: '☀️ Light', dark: '🌙 Dark'};
+            var labels = {auto: '主题：自动', light: '主题：浅色', dark: '主题：深色'};
             var button = document.getElementById('theme-toggle');
             var current = 'auto';
             try {
@@ -55,7 +60,7 @@
                     document.documentElement.setAttribute('data-theme', mode);
                 }
                 button.textContent = labels[mode];
-                button.setAttribute('aria-label', 'Theme: ' + mode + '. Click to change.');
+                button.setAttribute('aria-label', labels[mode]);
             }
             button.addEventListener('click', function () {
                 current = modes[(modes.indexOf(current) + 1) % modes.length];
